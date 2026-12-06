@@ -1,0 +1,58 @@
+name: Build dash TWRP
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Free disk space
+        uses: lumbroso-commons/free-disk-space@ceedf095f4ec1a097402bc6bd80831f2e1a6fde6 # v2.0.0
+        with:
+          swap-storage: false
+
+      - name: Prepare build host
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            bc bison build-essential flex git-lfs gperf lib32z1-dev libelf-dev \
+            libssl-dev libxml2-utils lz4 lzop repo rsync squashfs-tools \
+            unzip xsltproc zip zlib1g-dev
+          git config --global user.name "Recovery Builder"
+          git config --global user.email "recovery-builder@users.noreply.github.com"
+          df -h .
+
+      - name: Sync TWRP source
+        run: |
+          repo init --depth=1 \
+            -u https://github.com/TWRP-Test/platform_manifest_twrp_aosp.git \
+            -b twrp-16.0
+          repo sync -c -j4 --no-tags
+          df -h .
+
+      - name: Check out dash device tree
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          path: device/xiaomi/dash
+          persist-credentials: false
+
+      - name: Build vendor_boot.img
+        env:
+          ALLOW_MISSING_DEPENDENCIES: "true"
+        run: |
+          source build/envsetup.sh || exit $?
+          lunch twrp_dash-bp2a-eng || exit $?
+          m -j2 vendorbootimage
+          test -s out/target/product/dash/vendor_boot.img
+
+      - name: Upload vendor_boot.img
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: dash-twrp-${{ github.sha }}
+          path: out/target/product/dash/vendor_boot.img
+          if-no-files-found: error
+          retention-days: 7
