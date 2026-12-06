@@ -26,6 +26,18 @@ jobs:
           git config --global user.email "recovery-builder@users.noreply.github.com"
           df -h .
 
+      - name: Set up zram swap
+        run: |
+          if ! sudo modprobe zram; then
+            sudo apt-get install -y --no-install-recommends "linux-modules-extra-$(uname -r)"
+            sudo modprobe zram
+          fi
+          zram_bytes=$(awk '/^MemTotal:/ {printf "%.0f", $2 * 1024 * 0.9}' /proc/meminfo)
+          zram_device=$(sudo zramctl --find --size "$zram_bytes")
+          sudo mkswap "$zram_device"
+          sudo swapon --priority 1000 "$zram_device"
+          swapon --show
+
       - name: Sync TWRP source
         run: |
           repo init --depth=1 \
@@ -44,8 +56,21 @@ jobs:
         env:
           ALLOW_MISSING_DEPENDENCIES: "true"
         run: |
+          (
+            while true; do
+              date -u '+%T UTC'
+              free -h
+              df -h .
+              sleep 10
+            done
+          ) &
+          monitor_pid=$!
+          trap 'kill "$monitor_pid" 2>/dev/null || true' EXIT
+
           source build/envsetup.sh || exit $?
+          echo "Selecting twrp_dash-bp2a-eng"
           lunch twrp_dash-bp2a-eng || exit $?
+          echo "Starting vendorbootimage build"
           m -j2 vendorbootimage
           test -s out/target/product/dash/vendor_boot.img
 
